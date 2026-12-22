@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cisco ASA/FTD VPN Lab Console</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --border: #334155;
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 2rem;
+    }
+    .container { max-width: 1000px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+    .subtitle { color: var(--muted); margin-bottom: 1.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-top: 0.75rem; }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 0.25rem;
+      padding: 0.55rem 0.7rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+    .row input[type="checkbox"] { width: auto; margin: 0; }
+    button {
+      margin-top: 1rem;
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 600;
+      border: none;
+      border-radius: 6px;
+      padding: 0.6rem 1rem;
+      cursor: pointer;
+    }
+    pre {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: var(--border);
+    }
+    .ok { background: rgba(34, 197, 94, 0.2); color: var(--ok); }
+    .warn { background: rgba(245, 158, 11, 0.2); color: var(--warn); }
+    .err { background: rgba(239, 68, 68, 0.2); color: var(--err); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Cisco ASA/FTD VPN Lab Console</h1>
+    <p class="subtitle">Local web interface for SSL VPN portal telemetry and dry-run hardening command generation.</p>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. SSL VPN Portal Monitor</h2>
+        <form id="monitor-form">
+          <label for="url">Portal URL</label>
+          <input id="url" name="url" type="text" value="http://127.0.0.1:8080/+CSCOE+/logon.html" required />
+
+          <label for="iterations">Probe Iterations</label>
+          <input id="iterations" name="iterations" type="number" min="1" max="50" value="3" />
+
+          <label for="threshold">Latency Threshold (ms)</label>
+          <input id="threshold" name="latency_threshold_ms" type="number" step="10" min="1" value="500" />
+
+          <div class="row">
+            <input id="insecure_tls" name="insecure_tls" type="checkbox" />
+            <label for="insecure_tls" style="margin:0;">Allow self-signed lab TLS cert</label>
+          </div>
+
+          <button type="submit">Run Portal Probe</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>2. Hardening Command Builder (Dry-Run)</h2>
+        <form id="harden-form">
+          <label for="host">Target Lab Host / IP</label>
+          <input id="host" name="host" type="text" value="127.0.0.1" required />
+
+          <label for="tls_version">TLS Server Version</label>
+          <select id="tls_version" name="tls_version">
+            <option value="tlsv1.2" selected>tlsv1.2</option>
+            <option value="tlsv1.3">tlsv1.3</option>
+          </select>
+
+          <label for="idle_min">Idle Timeout (minutes)</label>
+          <input id="idle_min" name="idle_timeout_min" type="number" min="1" value="30" />
+
+          <label for="session_min">Session Timeout (minutes)</label>
+          <input id="session_min" name="session_timeout_min" type="number" min="1" value="480" />
+
+          <div class="row">
+            <input id="commit_memory" name="commit_memory" type="checkbox" checked />
+            <label for="commit_memory" style="margin:0;">Include <code>write memory</code> NVRAM commit</label>
+          </div>
+
+          <button type="submit">Generate Dry-Run Commands</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 1.25rem;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0;">Latest JSON Output</h2>
+        <span id="status-badge" class="badge">IDLE</span>
+      </div>
+      <pre id="output">{ "message": "Submit a form above to inspect JSON output." }</pre>
+    </div>
+  </div>
+
+  <script>
+    const outputEl = document.getElementById("output");
+    const badgeEl = document.getElementById("status-badge");
+
+    function renderResult(data, isError = false) {
+      outputEl.textContent = JSON.stringify(data, null, 2);
+      const st = data.status || (isError ? "error" : "ok");
+      badgeEl.textContent = st.toUpperCase();
+      badgeEl.className = "badge " + (isError || st === "error" ? "err" : st === "healthy" || st === "dry_run_ready" ? "ok" : "warn");
+    }
+
+    document.getElementById("monitor-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {
+        url: document.getElementById("url").value,
+        iterations: Number(document.getElementById("iterations").value),
+        latency_threshold_ms: Number(document.getElementById("threshold").value),
+        insecure_tls: document.getElementById("insecure_tls").checked
+      };
+      const res = await fetch("/api/monitor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      renderResult(await res.json(), !res.ok);
+    });
+
+    document.getElementById("harden-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {
+        host: document.getElementById("host").value,
+        tls_version: document.getElementById("tls_version").value,
+        idle_timeout_min: Number(document.getElementById("idle_min").value),
+        session_timeout_min: Number(document.getElementById("session_min").value),
+        commit_memory: document.getElementById("commit_memory").checked
+      };
+      const res = await fetch("/api/harden/dry-run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      renderResult(await res.json(), !res.ok);
+    });
+  </script>
+</body>
+</html>
